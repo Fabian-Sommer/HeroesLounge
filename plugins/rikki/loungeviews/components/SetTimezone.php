@@ -21,8 +21,12 @@ class SetTimezone extends ComponentBase
         $this->hasTimezone = TimezoneHelper::hasTimezone();
     }
 
+    private function shouldRedirect() {
+        return !str_contains($_SERVER['REQUEST_URI'], 'search');
+    }
+
     public function onTimezoneDetection() {
-        return TimezoneHelper::setTimezone();
+        return TimezoneHelper::setTimezone($this->shouldRedirect());
     }
 
     public function defineProperties()

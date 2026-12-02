@@ -50,7 +50,7 @@ class TimezoneHelper
         return 'd M Y ' . self::getTimeFormatString();
     }
 
-    public static function setTimezone()
+    public static function setTimezone($should_refresh = true)
     {
         $timezoneName = isset($_POST[self::TIMEZONE_KEY]) ? $_POST[self::TIMEZONE_KEY] : null;
 
@@ -62,7 +62,9 @@ class TimezoneHelper
         }
 
         Session::put(self::TIMEZONE_KEY, $timezoneName);
-        return Redirect::refresh();
+        if ($should_refresh) {
+            return Redirect::refresh();
+        }
     }
 
     private static function isValidTimezone($timezoneName)
