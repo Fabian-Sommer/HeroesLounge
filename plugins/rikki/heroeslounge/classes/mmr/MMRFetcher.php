@@ -1,6 +1,8 @@
 <?php namespace Rikki\Heroeslounge\classes\MMR;
 
 use Rikki\Heroeslounge\classes\MMR\AuthCode;
+use Rikki\Heroeslounge\Models\GameParticipation;
+use Rikki\Heroeslounge\Models\Season;
 use Rikki\Heroeslounge\Models\Sloth as SlothModel;
 use Log;
 
@@ -35,7 +37,7 @@ class MMRFetcher
 
     public static function updateMMRs()
     {
-        $sloths = SlothModel::all()->reverse();
+        $sloths = self::getRecentlyActiveSloths();
         foreach ($sloths as $sloth) {
             set_time_limit(30);
             self::updateMMR($sloth);
@@ -48,10 +50,10 @@ class MMRFetcher
         $battletag = $sloth->battle_tag;
         $region = $sloth->getHeroesProfileRegionId();
 
-        $url = 'https://api.heroesprofile.com/api/Player/MMR/?mode=json&api_token=' . AuthCode::getHeroesProfileKey() . '&battletag=' . urlencode($battletag) . '&region=' . $region;
+        $url = 'https://heroesprofile.com/api/external/v1/players/mmr?mode=json&battletag=' . urlencode($battletag) . '&region=' . $region;
 
         $ch = curl_init($url);
-        $headers = [];
+        $headers = ['Authorization: Bearer ' . AuthCode::getHeroesProfileKey()];
 
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($curl, $header) use (&$headers) {
@@ -87,5 +89,44 @@ class MMRFetcher
                 self::updateMMR($sloth);
             }
         }
+    }
+
+    public static function getRecentlyActiveSloths() {
+        // We want the 1000 most recently created sloths, plus the ones participating in current seasons, and anyone recently participating in a match.
+        $slothsMatches = [];
+        $lastGP = GameParticipation::orderBy('id', 'desc')->first();
+        $interestingGPs = GameParticipation::where('id', '>', $lastGP->id - 10000)->get();
+        foreach ($interestingGPs as $gp) {
+            $slothsMatches[] = $gp->sloth_id;
+        }
+
+        $lastSloth = SlothModel::orderBy('id', 'desc')->first();
+        for ($i = $lastSloth->id - 1000; $i <= $lastSloth->id; $i++) {
+            $slothsMatches[] = $i;
+        }
+
+        $seasons = Season::where('is_active', '1')->get();
+
+        foreach ($seasons as $lastSeason) {
+            foreach ($lastSeason->free_agents as $sloth) {
+                $slothsMatches[] = $sloth->id;
+            }
+            foreach ($lastSeason->teams as $team) {
+                foreach ($team->sloths as $sloth) {
+                    $slothsMatches[] = $sloth->id;
+                }
+            }
+            foreach ($lastSeason->divisions as $div) {
+                foreach ($div->teams as $team) {
+                    foreach ($team->sloths as $sloth) {
+                        $slothsMatches[] = $sloth->id;
+                    }
+                }
+            }
+        }
+
+        $uniqueSloths = array_unique($slothsMatches);
+        $recentlyActiveSloths = SlothModel::whereIn('id', $slothsMatches)->get();
+        return $recentlyActiveSloths;
     }
 }
