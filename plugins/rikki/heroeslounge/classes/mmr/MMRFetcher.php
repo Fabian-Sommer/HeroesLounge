@@ -20,7 +20,7 @@ class MMRFetcher
         if (array_key_exists("Quick Match", $mmrData) && $mmrData["Quick Match"]["games_played"] >= self::MINIMUM_MATCHES_PER_GAMEMODE) {
             return $mmrData["Quick Match"]["mmr"];
         }
-        
+
         return self::DEFAULT_MMR;
     }
 
@@ -50,20 +50,26 @@ class MMRFetcher
         $battletag = $sloth->battle_tag;
         $region = $sloth->getHeroesProfileRegionId();
 
-        $url = 'https://heroesprofile.com/api/external/v1/players/mmr?mode=json&battletag=' . urlencode($battletag) . '&region=' . $region;
+        $url = 'https://www.heroesprofile.com/api/external/v1/players/mmr?mode=json&battletag=' . urlencode($battletag) . '&region=' . $region;
 
         $ch = curl_init($url);
-        $headers = ['Authorization: Bearer ' . AuthCode::getHeroesProfileKey()];
+        $requestHeaders = [
+                'Authorization: Bearer ' . AuthCode::getHeroesProfileKey(),
+                'Accept: application/json',
+        ];
+
+        $responseHeaders = [];
 
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($curl, $header) use (&$headers) {
+        curl_setopt($ch, CURLOPT_HTTPHEADER, $requestHeaders);
+        curl_setopt($ch, CURLOPT_HEADERFUNCTION, function($curl, $header) use (&$responseHeaders) {
             $len = strlen($header);
             $header = explode(':', $header, 2);
             if (count($header) < 2) {
                 return $len;
-            } 
+            }
 
-            $headers[strtolower(trim($header[0]))][] = trim($header[1]);
+            $responseHeaders[strtolower(trim($header[0]))][] = trim($header[1]);
             return $len;
         });
 
@@ -74,15 +80,15 @@ class MMRFetcher
         SlothModel::where('id', $sloth->id)->update(['heroesprofile_mmr' => self::DEFAULT_MMR]);
         if ($output != "null") {
             $data = json_decode($output, true);
-            if ($data != null && array_key_exists($battletag, $data)) {
-                $mmrData = $data[$battletag];
-                SlothModel::where('id', $sloth->id)->update(['heroesprofile_mmr' => self::getMMR($mmrData)]);
+            if (isset($data['ratings'])) {
+                $mmr = self::getMMR($data['ratings']);
+                SlothModel::where('id', $sloth->id)->update(['heroesprofile_mmr' => $mmr]);
             }
         }
 
         // Check if we've hit the rate-limit and retry the request.
-        if (array_key_exists('retry-after', $headers)) {
-            $throttleTime = $headers['retry-after'][0];
+        if (array_key_exists('retry-after', $responseHeaders)) {
+            $throttleTime = $responseHeaders['retry-after'][0];
             if ($throttleTime > 0) {
                 set_time_limit($throttleTime + 30);
                 sleep($throttleTime);
